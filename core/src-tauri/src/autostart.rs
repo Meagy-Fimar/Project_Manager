@@ -12,7 +12,7 @@ pub fn configure_autostart(enabled: bool) -> Result<(), String> {
 
         if enabled {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let exe_str = format!(""{}"", exe.to_string_lossy());
+            let exe_str = format!("\"{}\"", exe.to_string_lossy());
             let status = Command::new("reg")
                 .args(["add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &exe_str, "/f"])
                 .creation_flags(CREATE_NO_WINDOW)
@@ -43,7 +43,7 @@ mod tests {
 
     #[test]
     fn autostart_constants_valid() {
-        assert!(RUN_KEY.starts_with("HKCU\"));
+        assert!(RUN_KEY.starts_with("HKCU\\"));
         assert_eq!(VALUE_NAME, "ProjectManager");
     }
 }
