@@ -1,0 +1,142 @@
+[
+  {
+    "id": "s1",
+    "name": "VS Code",
+    "type": "app",
+    "code": "VS",
+    "color": "#007ACC",
+    "desc": "主力代码编辑器与 Git 工作台",
+    "path": "C:\\Users\\Public\\Code.exe",
+    "pinned": true
+  },
+  {
+    "id": "s2",
+    "name": "Terminal",
+    "type": "app",
+    "code": "WT",
+    "color": "#334155",
+    "desc": "Windows 多标签终端",
+    "path": "C:\\Windows\\System32\\wt.exe",
+    "pinned": true
+  },
+  {
+    "id": "s3",
+    "name": "记事本",
+    "type": "app",
+    "code": "NP",
+    "color": "#0284C7",
+    "desc": "系统轻量文本编辑器",
+    "path": "C:\\Windows\\System32\\notepad.exe",
+    "pinned": true
+  },
+  {
+    "id": "s4",
+    "name": "计算器",
+    "type": "app",
+    "code": "CA",
+    "color": "#059669",
+    "desc": "系统科学计算器",
+    "path": "C:\\Windows\\System32\\calc.exe",
+    "pinned": true
+  },
+  {
+    "id": "s5",
+    "name": "画图",
+    "type": "app",
+    "code": "PT",
+    "color": "#DB2777",
+    "desc": "快速图像标注裁剪",
+    "path": "C:\\Windows\\System32\\mspaint.exe",
+    "pinned": false
+  },
+  {
+    "id": "s6",
+    "name": "任务管理器",
+    "type": "app",
+    "code": "TM",
+    "color": "#475569",
+    "desc": "查看系统内存与进程占用",
+    "path": "C:\\Windows\\System32\\Taskmgr.exe",
+    "pinned": false
+  },
+  {
+    "id": "s7",
+    "name": "资源管理器",
+    "type": "app",
+    "code": "EX",
+    "color": "#D97706",
+    "desc": "打开 Windows 文件资源管理器",
+    "path": "C:\\Windows\\explorer.exe",
+    "pinned": false
+  },
+  {
+    "id": "s8",
+    "name": "命令提示符",
+    "type": "app",
+    "code": "CM",
+    "color": "#1E293B",
+    "desc": "Windows 经典命令行",
+    "path": "C:\\Windows\\System32\\cmd.exe",
+    "pinned": false
+  },
+  {
+    "id": "s9",
+    "name": "截图工具",
+    "type": "app",
+    "code": "SN",
+    "color": "#7C3AED",
+    "desc": "屏幕截图与批注",
+    "path": "C:\\Windows\\System32\\SnippingTool.exe",
+    "pinned": false
+  },
+  {
+    "id": "u1",
+    "name": "Project_Manager",
+    "type": "url",
+    "code": "PM",
+    "color": "#1E293B",
+    "desc": "本项目 GitHub 仓库",
+    "path": "https://github.com/Meagy-Fimar/Project_Manager",
+    "pinned": true
+  },
+  {
+    "id": "u2",
+    "name": "Git_Gemini",
+    "type": "url",
+    "code": "GG",
+    "color": "#2563EB",
+    "desc": "全局 AI 工程规范与排错手册",
+    "path": "https://github.com/Meagy-Fimar/Git_Gemini",
+    "pinned": true
+  },
+  {
+    "id": "u3",
+    "name": "Tauri 文档",
+    "type": "url",
+    "code": "T2",
+    "color": "#0891B2",
+    "desc": "Tauri 2 官方开发文档",
+    "path": "https://v2.tauri.app/",
+    "pinned": false
+  },
+  {
+    "id": "u4",
+    "name": "MDN Docs",
+    "type": "url",
+    "code": "MD",
+    "color": "#4F46E5",
+    "desc": "前端接口与样式速查",
+    "path": "https://developer.mozilla.org/",
+    "pinned": false
+  },
+  {
+    "id": "u5",
+    "name": "Gemini",
+    "type": "url",
+    "code": "AI",
+    "color": "#1D4ED8",
+    "desc": "方案协作与代码辅助",
+    "path": "https://gemini.google.com/",
+    "pinned": false
+  }
+]

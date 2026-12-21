@@ -1,0 +1,103 @@
+import type { ShortcutItem, WorkspacePayload } from "./types";
+
+const BROWSER_FALLBACK_KEY = "pm_tauri_browser_preview_v1";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+export async function loadWorkspace(): Promise<WorkspacePayload> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<WorkspacePayload>("load_workspace");
+  }
+  const cached = localStorage.getItem(BROWSER_FALLBACK_KEY);
+  if (cached) return JSON.parse(cached) as WorkspacePayload;
+  return {
+    rootPath: "Browser Preview Mode",
+    settings: {
+      theme: "warm",
+      autoStart: false,
+      lowPowerEnabled: true,
+      softwareView: "category",
+      showBundlesBar: true,
+      defaultBrowser: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+    },
+    shortcuts: [
+      { id: "s1", name: "VS Code", type: "app", code: "VS", color: "#007ACC", desc: "主力代码编辑器", path: "C:\\Code.exe", pinned: true },
+      { id: "s2", name: "Terminal", type: "app", code: "WT", color: "#334155", desc: "Windows 终端", path: "C:\\Windows\\System32\\wt.exe", pinned: true },
+      { id: "s3", name: "记事本", type: "app", code: "NP", color: "#0284C7", desc: "轻量文本编辑", path: "C:\\Windows\\System32\\notepad.exe", pinned: true },
+      { id: "u1", name: "Project_Manager", type: "url", code: "PM", color: "#1E293B", desc: "项目 GitHub 仓库", path: "https://github.com/Meagy-Fimar/Project_Manager", pinned: true }
+    ],
+    folders: [
+      { id: "f1", name: "开发人员工具", grid: "phone-9", category: "app", itemIds: ["s1", "s2", "s3"] },
+      { id: "f2", name: "项目网站", grid: "phone-4", category: "url", itemIds: ["u1"] }
+    ],
+    bundles: [
+      { id: "b1", icon: "1", name: "代码开发套件", desc: "编辑器 + 终端 + 项目仓库", itemIds: ["s1", "s2", "u1"] }
+    ],
+    plugins: []
+  };
+}
+
+export async function saveWorkspace(ws: WorkspacePayload): Promise<void> {
+  if (isTauriRuntime()) {
+    await tauriInvoke<void>("save_workspace", { payload: ws });
+    return;
+  }
+  localStorage.setItem(BROWSER_FALLBACK_KEY, JSON.stringify(ws));
+}
+
+export async function launchSingle(item: ShortcutItem, defaultBrowser: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<string>("launch_shortcut", {
+      targetPath: item.path,
+      kind: item.type,
+      defaultBrowser
+    });
+  }
+  return `模拟启动：${item.name}`;
+}
+
+export async function launchGroup(items: ShortcutItem[], defaultBrowser: string): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<string[]>("launch_bundle", {
+      targets: items.map((i) => ({ path: i.path, kind: i.type, name: i.name })),
+      defaultBrowser
+    });
+  }
+  return items.map((i) => `模拟启动：${i.name}`);
+}
+
+export async function setAutoStart(enabled: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await tauriInvoke<void>("set_autostart", { enabled });
+  }
+}
+
+export async function clearIconCache(): Promise<number> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<number>("clear_cache");
+  }
+  return 0;
+}
+
+export async function windowAction(action: "minimize" | "toggleMaximize" | "close" | "drag"): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const win = getCurrentWindow();
+  if (action === "minimize") await win.minimize();
+  else if (action === "toggleMaximize") await win.toggleMaximize();
+  else if (action === "close") await win.close();
+  else if (action === "drag") await win.startDragging();
+}
+
+export async function listenPowerMode(onChange: (lowPower: boolean) => void): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { listen } = await import("@tauri-apps/api/event");
+  await listen<boolean>("pm://power-mode", (ev) => onChange(ev.payload));
+}

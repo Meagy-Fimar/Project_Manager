@@ -1,0 +1,8 @@
+{
+  "id": "example_git_guard",
+  "name": "Git 双端状态检查",
+  "version": "0.1.0",
+  "description": "开工与收工快速核对本地和 GitHub 一致性（插件规范示例）",
+  "entry": "index.js",
+  "enabled": false
+}

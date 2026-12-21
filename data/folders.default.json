@@ -1,0 +1,56 @@
+[
+  {
+    "id": "f1",
+    "name": "开发人员工具",
+    "grid": "phone-9",
+    "category": "app",
+    "itemIds": [
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8",
+      "s9"
+    ]
+  },
+  {
+    "id": "f2",
+    "name": "高效工作",
+    "grid": "phone-4",
+    "category": "app",
+    "itemIds": [
+      "s3",
+      "s4",
+      "s7",
+      "s9",
+      "s5"
+    ]
+  },
+  {
+    "id": "f3",
+    "name": "项目网站",
+    "grid": "phone-4",
+    "category": "url",
+    "itemIds": [
+      "u1",
+      "u2",
+      "u3",
+      "u4",
+      "u5"
+    ]
+  },
+  {
+    "id": "f4",
+    "name": "系统工具",
+    "grid": "phone-4",
+    "category": "app",
+    "itemIds": [
+      "s6",
+      "s7",
+      "s8"
+    ]
+  }
+]

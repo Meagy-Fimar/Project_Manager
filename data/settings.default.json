@@ -1,0 +1,8 @@
+{
+  "theme": "warm",
+  "autoStart": false,
+  "lowPowerEnabled": true,
+  "softwareView": "category",
+  "showBundlesBar": true,
+  "defaultBrowser": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+}
