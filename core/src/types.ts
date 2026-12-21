@@ -18,9 +18,18 @@ export interface ShortcutItem {
   type: ShortcutType;
   code: string;
   color: string;
+  iconImage?: string;
   desc: string;
   path: string;
   pinned?: boolean;
+}
+
+export interface ImportedShortcutInfo {
+  name: string;
+  path: string;
+  desc: string;
+  iconDataUrl?: string;
+  cachedIconPath?: string;
 }
 
 export interface FolderModule {

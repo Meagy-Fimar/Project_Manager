@@ -1,4 +1,4 @@
-import type { ShortcutItem, WorkspacePayload } from "./types";
+import type { ImportedShortcutInfo, ShortcutItem, WorkspacePayload } from "./types";
 
 const BROWSER_FALLBACK_KEY = "pm_tauri_browser_preview_v1";
 
@@ -73,6 +73,14 @@ export async function launchGroup(items: ShortcutItem[], defaultBrowser: string)
   return items.map((i) => `模拟启动：${i.name}`);
 }
 
+export async function inspectDroppedShortcut(filePath: string): Promise<ImportedShortcutInfo> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ImportedShortcutInfo>("inspect_dropped_shortcut", { filePath });
+  }
+  const cleanName = filePath.split(/[\\/]/).pop()?.replace(/\.(lnk|exe)$/i, "") || "导入软件";
+  return { name: cleanName, path: filePath, desc: "浏览器预览模拟解析" };
+}
+
 export async function setAutoStart(enabled: boolean): Promise<void> {
   if (isTauriRuntime()) {
     await tauriInvoke<void>("set_autostart", { enabled });
@@ -100,4 +108,16 @@ export async function listenPowerMode(onChange: (lowPower: boolean) => void): Pr
   if (!isTauriRuntime()) return;
   const { listen } = await import("@tauri-apps/api/event");
   await listen<boolean>("pm://power-mode", (ev) => onChange(ev.payload));
+}
+
+export async function listenFilesDropped(onDrop: (paths: string[]) => void): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { listen } = await import("@tauri-apps/api/event");
+  await listen<string[]>("pm://files-dropped", (ev) => onDrop(ev.payload));
+}
+
+export async function listenDragHover(onHover: (hovering: boolean) => void): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { listen } = await import("@tauri-apps/api/event");
+  await listen<boolean>("pm://drag-hover", (ev) => onHover(ev.payload));
 }

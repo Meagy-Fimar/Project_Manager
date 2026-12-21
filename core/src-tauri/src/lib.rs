@@ -2,10 +2,12 @@ mod autostart;
 mod launcher;
 mod portable;
 mod power;
+mod shortcut_import;
 
 use launcher::BundleTarget;
 use portable::WorkspacePayload;
-use tauri::{Emitter, WindowEvent};
+use shortcut_import::ImportedShortcutInfo;
+use tauri::{DragDropEvent, Emitter, WindowEvent};
 
 #[tauri::command]
 fn load_workspace() -> Result<WorkspacePayload, String> {
@@ -37,6 +39,12 @@ fn launch_bundle(targets: Vec<BundleTarget>, default_browser: String) -> Result<
 }
 
 #[tauri::command]
+fn inspect_dropped_shortcut(file_path: String) -> Result<ImportedShortcutInfo, String> {
+    let root = portable::resolve_portable_root();
+    shortcut_import::inspect_shortcut(&file_path, &root)
+}
+
+#[tauri::command]
 fn set_autostart(enabled: bool) -> Result<(), String> {
     autostart::configure_autostart(enabled)
 }
@@ -59,6 +67,19 @@ pub fn run() {
                 power::restore_normal_power_mode();
                 let _ = window.emit("pm://power-mode", false);
             }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                let path_strings: Vec<String> = paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .collect();
+                let _ = window.emit("pm://files-dropped", path_strings);
+            }
+            WindowEvent::DragDrop(DragDropEvent::Enter { .. }) => {
+                let _ = window.emit("pm://drag-hover", true);
+            }
+            WindowEvent::DragDrop(DragDropEvent::Leave) => {
+                let _ = window.emit("pm://drag-hover", false);
+            }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
@@ -66,6 +87,7 @@ pub fn run() {
             save_workspace,
             launch_shortcut,
             launch_bundle,
+            inspect_dropped_shortcut,
             set_autostart,
             clear_cache
         ])

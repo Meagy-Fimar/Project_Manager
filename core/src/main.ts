@@ -1,7 +1,10 @@
 import "./styles.css";
 import {
   clearIconCache,
+  inspectDroppedShortcut,
   launchGroup,
+  listenDragHover,
+  listenFilesDropped,
   launchSingle,
   listenPowerMode,
   loadWorkspace,
@@ -13,8 +16,12 @@ import {
   addShortcutToWorkspace,
   getFolderOverflow,
   removeShortcutFromWorkspace,
+  reorderBundles,
+  reorderFolderItems,
   reorderFolders,
-  upsertBundle
+  reorderShortcuts,
+  upsertBundle,
+  upsertImportedShortcut
 } from "./state";
 import type { ShortcutItem, WorkspacePayload } from "./types";
 
@@ -23,15 +30,21 @@ const BUNDLE_ICONS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "DEV", "DOC",
 let ws!: WorkspacePayload;
 let activeView = "dashboard";
 let activeSettingsTab = "appearance";
-let draggedFolderId: string | null = null;
+let dragType: "shortcut" | "folder" | "bundle" | "folderItem" | null = null;
+let dragId: string | null = null;
 let folderDetailId: string | null = null;
 let folderDetailView: "icons" | "list" = "icons";
+let modalCloseTimer: number | null = null;
+let editingShortcutId: string | null = null;
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function glyph(sc: ShortcutItem, size = ""): string {
+  if (sc.iconImage) {
+    return `<span class="glyph-icon has-img ${size}"><img class="glyph-img" src="${sc.iconImage}" alt="${esc(sc.name)}" draggable="false" /></span>`;
+  }
   return `<span class="glyph-icon ${size}" style="background:${esc(sc.color)}">${esc(sc.code)}</span>`;
 }
 
@@ -42,7 +55,10 @@ function showToast(msg: string) {
   el.className = "toast";
   el.textContent = msg;
   wrap.appendChild(el);
-  setTimeout(() => el.remove(), 2200);
+  window.setTimeout(() => {
+    el.classList.add("leaving");
+    window.setTimeout(() => el.remove(), 180);
+  }, 2100);
 }
 
 async function persist() {
@@ -69,7 +85,7 @@ function mountShell() {
         <aside class="activity-bar">
           <div class="nav-group">
             <button class="nav-btn active" data-view="dashboard" title="主界面" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></button>
-            <button class="nav-btn" data-view="editor" title="更改界面" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
+            <button class="nav-btn" data-view="editor" title="更改界面（排序与删除）" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
             <button class="nav-btn" data-view="plugins" title="额外功能区" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 17h6M17 14v6"/></svg></button>
           </div>
           <div class="nav-group">
@@ -86,6 +102,7 @@ function mountShell() {
       <div class="hover-card" id="hoverCard"><div class="hover-card-title" id="hcTitle"></div><div class="hover-card-desc" id="hcDesc"></div></div>
       <div class="ctx-menu" id="ctxMenu"></div>
       <div class="modal-overlay" id="modalOverlay"></div>
+      <div class="drop-banner" id="dropBanner">松开鼠标导入快捷方式（自动读取启动位置、图标与信息）</div>
       <div class="toast-wrap" id="toastWrap"></div>
     </div>
   `;
@@ -134,12 +151,12 @@ function showTip(el: HTMLElement, title: string, desc: string) {
   document.getElementById("hcTitle")!.textContent = title;
   document.getElementById("hcDesc")!.textContent = desc || "暂无描述";
   card.classList.add("show");
-  card.style.left = `${Math.min(r.left - winRect.left, winRect.width - 240)}px`;
-  card.style.top = `${Math.min(r.bottom - winRect.top + 6, winRect.height - 64)}px`;
+  card.style.left = `${Math.max(10, Math.min(r.left - winRect.left, winRect.width - 240))}px`;
+  card.style.top = `${Math.max(10, Math.min(r.bottom - winRect.top + 6, winRect.height - 64))}px`;
 }
 function hideTip() { document.getElementById("hoverCard")?.classList.remove("show"); }
 
-function openCtx(e: MouseEvent, items: Array<{ label?: string; danger?: boolean; sep?: boolean; action?: () => void }>) {
+function openCtx(e: MouseEvent, items: Array<{ label?: string; sep?: boolean; action?: () => void }>) {
   e.preventDefault();
   e.stopPropagation();
   hideTip();
@@ -154,7 +171,7 @@ function openCtx(e: MouseEvent, items: Array<{ label?: string; danger?: boolean;
     }
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `ctx-item${it.danger ? " danger" : ""}`;
+    btn.className = "ctx-item";
     btn.textContent = it.label || "";
     btn.addEventListener("click", () => { closeCtx(); it.action?.(); });
     menu.appendChild(btn);
@@ -162,20 +179,30 @@ function openCtx(e: MouseEvent, items: Array<{ label?: string; danger?: boolean;
   menu.classList.add("show");
   const wr = document.getElementById("appWindow")!.getBoundingClientRect();
   const mr = menu.getBoundingClientRect();
-  menu.style.left = `${Math.min(e.clientX - wr.left, wr.width - mr.width - 8)}px`;
-  menu.style.top = `${Math.min(e.clientY - wr.top, wr.height - mr.height - 8)}px`;
+  menu.style.left = `${Math.max(8, Math.min(e.clientX - wr.left, wr.width - mr.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(e.clientY - wr.top, wr.height - mr.height - 8))}px`;
 }
 function closeCtx() { document.getElementById("ctxMenu")?.classList.remove("show"); }
 
 function openModal(html: string, sizeClass = "") {
+  if (modalCloseTimer) { window.clearTimeout(modalCloseTimer); modalCloseTimer = null; }
   const overlay = document.getElementById("modalOverlay")!;
+  overlay.classList.remove("closing");
   overlay.innerHTML = `<div class="modal-card ${sizeClass}">${html}</div>`;
   overlay.classList.add("show");
 }
+
 function closeModal() {
+  editingShortcutId = null;
   const overlay = document.getElementById("modalOverlay")!;
+  if (!overlay.classList.contains("show")) return;
   overlay.classList.remove("show");
-  overlay.innerHTML = "";
+  overlay.classList.add("closing");
+  modalCloseTimer = window.setTimeout(() => {
+    overlay.classList.remove("closing");
+    overlay.innerHTML = "";
+    modalCloseTimer = null;
+  }, 170);
 }
 
 function askDelete(title: string, msg: string, onConfirm: () => Promise<void> | void) {
@@ -194,37 +221,82 @@ function askDelete(title: string, msg: string, onConfirm: () => Promise<void> | 
   });
 }
 
+function bindDragReorder(
+  el: HTMLElement,
+  type: "shortcut" | "folder" | "bundle" | "folderItem",
+  id: string,
+  onDropId: (fromId: string, toId: string) => Promise<void>
+) {
+  el.draggable = true;
+  el.addEventListener("dragstart", (e) => {
+    dragType = type;
+    dragId = id;
+    el.classList.add("dragging");
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+  });
+  el.addEventListener("dragend", () => {
+    el.classList.remove("dragging");
+    document.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over"));
+    dragType = null;
+    dragId = null;
+  });
+  el.addEventListener("dragover", (e) => {
+    if (dragType === type && dragId && dragId !== id) {
+      e.preventDefault();
+      el.classList.add("drag-over");
+    }
+  });
+  el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+  el.addEventListener("drop", async (e) => {
+    el.classList.remove("drag-over");
+    if (dragType === type && dragId && dragId !== id) {
+      e.preventDefault();
+      const from = dragId;
+      dragType = null;
+      dragId = null;
+      await onDropId(from, id);
+    }
+  });
+}
+
 function openShortcutEdit(scId: string) {
   const sc = ws.shortcuts.find((s) => s.id === scId);
   if (!sc) return;
+  editingShortcutId = sc.id;
   openModal(`
     <div class="modal-head"><h2>编辑快捷方式</h2><span class="hint-text">点击外部关闭</span></div>
+    <div class="form-field">
+      <label>自定义图标（支持自由输入，也可直接拖入 .lnk / .exe 覆盖图标与信息）</label>
+      <div class="inline-icon-row">
+        <span class="glyph-icon preview ${sc.iconImage ? "has-img" : ""}" id="sePreview" style="background:${esc(sc.color)}">${sc.iconImage ? `<img class="glyph-img" src="${sc.iconImage}" alt="${esc(sc.name)}" />` : esc(sc.code)}</span>
+        <input class="form-input" id="seCode" maxlength="4" style="flex:1;" value="${esc(sc.code)}" placeholder="输入任意字符、代号或符号" />
+        <input type="color" id="seColor" value="${esc(sc.color)}" title="图标底色" style="width:38px;height:34px;border:none;background:transparent;cursor:pointer;" />
+      </div>
+    </div>
     <div class="form-field"><label>名称</label><input class="form-input" id="seName" value="${esc(sc.name)}" /></div>
     <div class="form-field"><label>描述（悬停显示）</label><input class="form-input" id="seDesc" value="${esc(sc.desc)}" /></div>
-    <div class="form-field"><label>图标代号（1-2字符）</label><input class="form-input" id="seCode" maxlength="2" value="${esc(sc.code)}" /></div>
     <div class="form-field"><label>目标路径/网址（主界面隐藏）</label><input class="form-input" id="sePath" value="${esc(sc.path)}" /></div>
-    <div class="modal-actions" style="justify-content:space-between;">
-      <button class="btn btn-danger" id="seDel" type="button">删除</button>
+    <div class="modal-actions">
+      <button class="btn" id="seCancel" type="button">取消</button>
       <button class="btn btn-primary" id="seSave" type="button">保存</button>
     </div>
   `);
+  const codeInput = document.getElementById("seCode") as HTMLInputElement;
+  const colorInput = document.getElementById("seColor") as HTMLInputElement;
+  const preview = document.getElementById("sePreview")!;
+  codeInput.addEventListener("input", () => { preview.textContent = codeInput.value.trim() || sc.name.slice(0, 2).toUpperCase(); });
+  colorInput.addEventListener("input", () => { preview.style.background = colorInput.value; });
+  document.getElementById("seCancel")!.addEventListener("click", closeModal);
   document.getElementById("seSave")!.addEventListener("click", async () => {
     sc.name = (document.getElementById("seName") as HTMLInputElement).value.trim() || sc.name;
     sc.desc = (document.getElementById("seDesc") as HTMLInputElement).value.trim();
-    sc.code = (document.getElementById("seCode") as HTMLInputElement).value.trim().toUpperCase() || sc.code;
+    sc.code = codeInput.value.trim() || sc.code;
+    sc.color = colorInput.value || sc.color;
     sc.path = (document.getElementById("sePath") as HTMLInputElement).value.trim() || sc.path;
     await persist();
     closeModal();
     renderWorkspace();
     showToast(`已更新 ${sc.name}`);
-  });
-  document.getElementById("seDel")!.addEventListener("click", () => {
-    askDelete("确认删除", `确定删除「${sc.name}」吗？`, async () => {
-      removeShortcutFromWorkspace(ws, sc.id);
-      await persist();
-      renderWorkspace();
-      showToast(`已删除 ${sc.name}`);
-    });
   });
 }
 
@@ -233,27 +305,45 @@ function openBundleModal(bundleId?: string) {
   let pickedIcon = existing?.icon || "1";
   openModal(`
     <div class="modal-head"><h2>${existing ? "启动组详细内容" : "新建启动组"}</h2><span class="hint-text">点击外部关闭</span></div>
-    <div class="form-field"><label>左侧图标（1~9 与常用代号）</label><div class="icon-picker" id="bIconPick"></div></div>
+    <div class="form-field">
+      <label>左侧图标（可点选预设或自行输入）</label>
+      <div class="inline-icon-row">
+        <span class="bundle-icon-badge" id="bIconPreview">${esc(pickedIcon)}</span>
+        <input class="form-input" id="bCustomIcon" maxlength="4" style="flex:1;" value="${esc(pickedIcon)}" placeholder="自行输入图标文字或符号" />
+      </div>
+      <div class="icon-picker" id="bIconPick"></div>
+    </div>
     <div class="form-field"><label>名称</label><input class="form-input" id="bName" value="${esc(existing?.name || "")}" /></div>
     <div class="form-field"><label>描述</label><input class="form-input" id="bDesc" value="${esc(existing?.desc || "")}" /></div>
     <div class="form-field"><label>包含的软件与网站</label><div class="checkbox-list" id="bChecks"></div></div>
-    <div class="modal-actions" style="justify-content:space-between;">
-      ${existing ? `<button class="btn btn-danger" id="bDel" type="button">删除</button>` : `<span></span>`}
+    <div class="modal-actions">
+      <button class="btn" id="bCancel" type="button">取消</button>
       <button class="btn btn-primary" id="bSave" type="button">保存</button>
     </div>
   `);
+  const customInput = document.getElementById("bCustomIcon") as HTMLInputElement;
+  const preview = document.getElementById("bIconPreview")!;
   const picker = document.getElementById("bIconPick")!;
+
+  const syncIcon = (val: string) => {
+    pickedIcon = val;
+    preview.textContent = val.trim() || "1";
+    picker.querySelectorAll(".icon-opt").forEach((x) => x.classList.toggle("selected", x.textContent === val.trim()));
+  };
+  customInput.addEventListener("input", () => syncIcon(customInput.value));
+
   BUNDLE_ICONS.forEach((ic) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `icon-opt${ic === pickedIcon ? " selected" : ""}`;
     btn.textContent = ic;
     btn.addEventListener("click", () => {
-      pickedIcon = ic;
-      picker.querySelectorAll(".icon-opt").forEach((x) => x.classList.toggle("selected", x.textContent === ic));
+      customInput.value = ic;
+      syncIcon(ic);
     });
     picker.appendChild(btn);
   });
+
   const checks = document.getElementById("bChecks")!;
   ws.shortcuts.forEach((sc) => {
     const lbl = document.createElement("label");
@@ -261,25 +351,17 @@ function openBundleModal(bundleId?: string) {
     lbl.innerHTML = `<span><input type="checkbox" value="${sc.id}" ${existing?.itemIds.includes(sc.id) ? "checked" : ""} /> ${esc(sc.name)}</span><span class="hint-text">${sc.type === "url" ? "网站" : "软件"}</span>`;
     checks.appendChild(lbl);
   });
+  document.getElementById("bCancel")!.addEventListener("click", closeModal);
   document.getElementById("bSave")!.addEventListener("click", async () => {
     const name = (document.getElementById("bName") as HTMLInputElement).value.trim();
     const desc = (document.getElementById("bDesc") as HTMLInputElement).value.trim();
     const itemIds = Array.from(document.querySelectorAll<HTMLInputElement>("#bChecks input:checked")).map((i) => i.value);
     if (!name) { showToast("请输入启动组名称"); return; }
-    upsertBundle(ws, { id: existing?.id, icon: pickedIcon, name, desc, itemIds });
+    upsertBundle(ws, { id: existing?.id, icon: pickedIcon.trim() || "1", name, desc, itemIds });
     await persist();
     closeModal();
     renderWorkspace();
     showToast(`已保存启动组 ${name}`);
-  });
-  document.getElementById("bDel")?.addEventListener("click", () => {
-    if (!existing) return;
-    askDelete("确认删除启动组", `确定删除「${existing.name}」吗？`, async () => {
-      ws.bundles = ws.bundles.filter((b) => b.id !== existing.id);
-      await persist();
-      renderWorkspace();
-      showToast(`已删除 ${existing.name}`);
-    });
   });
 }
 
@@ -289,7 +371,7 @@ function openFolderDetail(fId: string) {
   if (!f) return;
   openModal(`
     <div class="modal-head">
-      <div><h2>${esc(f.name)}</h2><div class="hint-text">悬停查看描述 · 右键编辑或删除 · 点击外部关闭</div></div>
+      <div><h2>${esc(f.name)}</h2><div class="hint-text">支持拖动调整顺序 · 悬停查看描述 · 右键启动或编辑</div></div>
       <div style="display:flex; gap:6px;">
         <button class="btn btn-sm ${folderDetailView === "icons" ? "btn-active" : ""}" id="fdIcons" type="button">图标</button>
         <button class="btn btn-sm ${folderDetailView === "list" ? "btn-active" : ""}" id="fdList" type="button">列表</button>
@@ -304,12 +386,36 @@ function openFolderDetail(fId: string) {
   if (folderDetailView === "icons") {
     const grid = document.createElement("div");
     grid.className = "explorer-grid";
-    items.forEach((sc) => grid.appendChild(makeShortcutTile(sc)));
+    items.forEach((sc, idx) => {
+      const tile = makeShortcutTile(sc, false);
+      tile.classList.add("detail-item-anim");
+      tile.style.animationDelay = `${Math.min(idx * 22, 180)}ms`;
+      bindDragReorder(tile, "folderItem", sc.id, async (fromId, toId) => {
+        if (reorderFolderItems(f, fromId, toId)) {
+          await persist();
+          openFolderDetail(f.id);
+          renderWorkspace();
+        }
+      });
+      grid.appendChild(tile);
+    });
     body.appendChild(grid);
   } else {
     const list = document.createElement("div");
     list.className = "explorer-list";
-    items.forEach((sc) => list.appendChild(makeShortcutRow(sc)));
+    items.forEach((sc, idx) => {
+      const row = makeShortcutRow(sc);
+      row.classList.add("detail-item-anim");
+      row.style.animationDelay = `${Math.min(idx * 20, 180)}ms`;
+      bindDragReorder(row, "folderItem", sc.id, async (fromId, toId) => {
+        if (reorderFolderItems(f, fromId, toId)) {
+          await persist();
+          openFolderDetail(f.id);
+          renderWorkspace();
+        }
+      });
+      list.appendChild(row);
+    });
     body.appendChild(list);
   }
 }
@@ -352,24 +458,18 @@ function openFolderConfig(fId?: string) {
   });
 }
 
+// 右键菜单已取消删除操作，删除统一在「更改界面」中进行
 function attachScMenu(el: HTMLElement, sc: ShortcutItem) {
   el.addEventListener("contextmenu", (e) => {
     openCtx(e, [
       { label: "立即启动", action: async () => showToast(await launchSingle(sc, ws.settings.defaultBrowser)) },
       { label: sc.pinned ? "取消顶部固定" : "固定到顶部栏", action: async () => { sc.pinned = !sc.pinned; await persist(); renderWorkspace(); } },
-      { label: "编辑名称与图标", action: () => openShortcutEdit(sc.id) },
-      { sep: true },
-      { label: "删除快捷方式", danger: true, action: () => askDelete("确认删除", `确定删除「${sc.name}」吗？`, async () => {
-        removeShortcutFromWorkspace(ws, sc.id);
-        await persist();
-        renderWorkspace();
-        if (folderDetailId && document.getElementById("modalOverlay")!.classList.contains("show")) openFolderDetail(folderDetailId);
-      })}
+      { label: "编辑名称与图标", action: () => openShortcutEdit(sc.id) }
     ]);
   });
 }
 
-function makeShortcutTile(sc: ShortcutItem): HTMLElement {
+function makeShortcutTile(sc: ShortcutItem, allowGlobalDrag = true): HTMLElement {
   const tile = document.createElement("div");
   tile.className = "pinned-item";
   tile.innerHTML = `${glyph(sc)}<span class="item-name">${esc(sc.name)}</span>`;
@@ -381,6 +481,15 @@ function makeShortcutTile(sc: ShortcutItem): HTMLElement {
   tile.addEventListener("mouseenter", () => showTip(tile, sc.name, sc.desc));
   tile.addEventListener("mouseleave", hideTip);
   attachScMenu(tile, sc);
+  if (allowGlobalDrag) {
+    bindDragReorder(tile, "shortcut", sc.id, async (fromId, toId) => {
+      if (reorderShortcuts(ws, fromId, toId)) {
+        await persist();
+        renderWorkspace();
+        showToast("已调整快捷方式位置");
+      }
+    });
+  }
   return tile;
 }
 
@@ -408,27 +517,36 @@ function makeBundleCard(b: WorkspacePayload["bundles"][number], inEditor: boolea
     <div class="bundle-foot">
       <span class="hint-text">共 ${items.length} 项</span>
       <div style="display:flex; gap:6px;">
-        ${inEditor ? `<button class="btn btn-sm" data-eb type="button">编辑</button>` : ""}
-        <button class="btn btn-primary btn-sm" data-run type="button">一键启动</button>
+        ${inEditor ? `<button class="btn btn-sm" data-eb type="button">编辑</button><button class="btn btn-danger btn-sm" data-db type="button">删除</button>` : `<button class="btn btn-primary btn-sm" data-run type="button">一键启动</button>`}
       </div>
     </div>
   `;
-  card.querySelector("[data-run]")!.addEventListener("click", async () => {
+  card.querySelector("[data-run]")?.addEventListener("click", async () => {
     const res = await launchGroup(items, ws.settings.defaultBrowser);
     showToast(`已一键启动「${b.name}」(${res.length} 项)`);
   });
   card.querySelector("[data-eb]")?.addEventListener("click", () => openBundleModal(b.id));
+  card.querySelector("[data-db]")?.addEventListener("click", () => {
+    askDelete("确认删除启动组", `确定删除「${b.name}」吗？`, async () => {
+      ws.bundles = ws.bundles.filter((x) => x.id !== b.id);
+      await persist();
+      renderWorkspace();
+      showToast(`已删除 ${b.name}`);
+    });
+  });
+  // 右键菜单不含删除，仅保留启动与详细编辑
   card.addEventListener("contextmenu", (e) => {
     openCtx(e, [
       { label: "一键启动", action: async () => showToast(`已启动 ${(await launchGroup(items, ws.settings.defaultBrowser)).length} 项`) },
-      { label: "详细内容与编辑", action: () => openBundleModal(b.id) },
-      { sep: true },
-      { label: "删除启动组", danger: true, action: () => askDelete("确认删除启动组", `确定删除「${b.name}」吗？`, async () => {
-        ws.bundles = ws.bundles.filter((x) => x.id !== b.id);
-        await persist();
-        renderWorkspace();
-      })}
+      { label: "详细内容与编辑", action: () => openBundleModal(b.id) }
     ]);
+  });
+  bindDragReorder(card, "bundle", b.id, async (fromId, toId) => {
+    if (reorderBundles(ws, fromId, toId)) {
+      await persist();
+      renderWorkspace();
+      showToast("已调整启动组顺序");
+    }
   });
   return card;
 }
@@ -436,12 +554,15 @@ function makeBundleCard(b: WorkspacePayload["bundles"][number], inEditor: boolea
 function renderWorkspace() {
   const main = document.getElementById("workspace")!;
   main.innerHTML = "";
+  const container = document.createElement("div");
+  container.className = "view-animate";
+  main.appendChild(container);
 
   if (activeView === "dashboard") {
     const pinnedSec = document.createElement("div");
     pinnedSec.className = "dash-section";
     pinnedSec.innerHTML = `<div class="dash-section-head"><span class="dash-section-title">已固定</span></div><div class="pinned-row" id="pRow"></div>`;
-    main.appendChild(pinnedSec);
+    container.appendChild(pinnedSec);
     const pRow = pinnedSec.querySelector("#pRow")!;
     ws.shortcuts.filter((s) => s.pinned).forEach((sc) => pRow.appendChild(makeShortcutTile(sc)));
 
@@ -449,7 +570,7 @@ function renderWorkspace() {
     swSec.className = "dash-section";
     const viewText = ws.settings.softwareView === "category" ? "视图: 类别" : ws.settings.softwareView === "explorer-icons" ? "视图: 电脑图标" : "视图: 电脑列表";
     swSec.innerHTML = `<div class="dash-section-head"><span class="dash-section-title">软件与网站</span><button class="view-select-btn" id="vBtn" type="button">${viewText} ▾</button></div><div id="swBody"></div>`;
-    main.appendChild(swSec);
+    container.appendChild(swSec);
     swSec.querySelector("#vBtn")!.addEventListener("click", (e) => {
       openCtx(e as MouseEvent, [
         { label: "类别（宫格文件夹）", action: async () => { ws.settings.softwareView = "category"; await persist(); renderWorkspace(); } },
@@ -465,6 +586,13 @@ function renderWorkspace() {
         const { maxDirect, direct, overflow } = getFolderOverflow(f, ws.shortcuts);
         const wrap = document.createElement("div");
         wrap.className = "cat-folder";
+        bindDragReorder(wrap, "folder", f.id, async (fromId, toId) => {
+          if (reorderFolders(ws, fromId, toId)) {
+            await persist();
+            renderWorkspace();
+            showToast("已调整文件夹位置");
+          }
+        });
         const box = document.createElement("div");
         box.className = `cat-box ${f.grid === "phone-9" ? "grid-9" : "grid-4"}`;
         for (let i = 0; i < maxDirect; i++) {
@@ -506,7 +634,16 @@ function renderWorkspace() {
     } else {
       const l = document.createElement("div");
       l.className = "explorer-list";
-      ws.shortcuts.forEach((sc) => l.appendChild(makeShortcutRow(sc)));
+      ws.shortcuts.forEach((sc) => {
+        const row = makeShortcutRow(sc);
+        bindDragReorder(row, "shortcut", sc.id, async (fromId, toId) => {
+          if (reorderShortcuts(ws, fromId, toId)) {
+            await persist();
+            renderWorkspace();
+          }
+        });
+        l.appendChild(row);
+      });
       swBody.appendChild(l);
     }
 
@@ -514,7 +651,7 @@ function renderWorkspace() {
       const bSec = document.createElement("div");
       bSec.className = "dash-section";
       bSec.innerHTML = `<div class="dash-section-head"><span class="dash-section-title">快捷启动组</span></div><div class="bundle-grid" id="bGrid"></div>`;
-      main.appendChild(bSec);
+      container.appendChild(bSec);
       const bGrid = bSec.querySelector("#bGrid")!;
       ws.bundles.forEach((b) => bGrid.appendChild(makeBundleCard(b, false)));
     }
@@ -522,16 +659,20 @@ function renderWorkspace() {
   }
 
   if (activeView === "editor") {
-    main.innerHTML = `
-      <div class="page-header"><div class="page-title-wrap"><h1>更改界面</h1><p>管理主界面的软件类别文件夹、快捷组栏与一键启动组</p></div></div>
+    container.innerHTML = `
+      <div class="page-header"><div class="page-title-wrap"><h1>更改界面</h1><p>拖动任意行调整顺序，所有删除操作均统一收口于此</p></div></div>
       <div class="panel">
         <div class="page-header"><div class="setting-info"><h3>文件夹模块（拖动排序）</h3></div><button class="btn btn-primary btn-sm" id="addF" type="button">新建文件夹</button></div>
         <div class="edit-module-list" id="fList"></div>
         <div class="setting-row"><div class="setting-info"><h3>在软件栏下方显示快捷启动组栏</h3></div><button class="switch ${ws.settings.showBundlesBar ? "on" : ""}" id="swBBar" type="button"></button></div>
       </div>
       <div class="panel">
-        <div class="page-header"><div class="setting-info"><h3>一键启动组</h3></div><button class="btn btn-primary btn-sm" id="addB" type="button">新建启动组</button></div>
+        <div class="page-header"><div class="setting-info"><h3>一键启动组（拖动排序）</h3></div><button class="btn btn-primary btn-sm" id="addB" type="button">新建启动组</button></div>
         <div class="bundle-grid" id="ebGrid"></div>
+      </div>
+      <div class="panel">
+        <div class="page-header"><div class="setting-info"><h3>全部软件与网址快捷方式（拖动排序 / 编辑 / 删除）</h3></div></div>
+        <div class="edit-module-list" id="scEditList"></div>
       </div>
     `;
     document.getElementById("addF")!.addEventListener("click", () => openFolderConfig());
@@ -541,16 +682,13 @@ function renderWorkspace() {
       await persist();
       renderWorkspace();
     });
+
     const fList = document.getElementById("fList")!;
     ws.folders.forEach((f) => {
       const row = document.createElement("div");
       row.className = "edit-module-row";
-      row.draggable = true;
-      row.addEventListener("dragstart", () => { draggedFolderId = f.id; });
-      row.addEventListener("dragover", (e) => e.preventDefault());
-      row.addEventListener("drop", async (e) => {
-        e.preventDefault();
-        if (draggedFolderId && reorderFolders(ws, draggedFolderId, f.id)) {
+      bindDragReorder(row, "folder", f.id, async (fromId, toId) => {
+        if (reorderFolders(ws, fromId, toId)) {
           await persist();
           renderWorkspace();
         }
@@ -564,13 +702,46 @@ function renderWorkspace() {
       }));
       fList.appendChild(row);
     });
+
     const ebGrid = document.getElementById("ebGrid")!;
     ws.bundles.forEach((b) => ebGrid.appendChild(makeBundleCard(b, true)));
+
+    const scList = document.getElementById("scEditList")!;
+    ws.shortcuts.forEach((sc) => {
+      const row = document.createElement("div");
+      row.className = "edit-module-row";
+      bindDragReorder(row, "shortcut", sc.id, async (fromId, toId) => {
+        if (reorderShortcuts(ws, fromId, toId)) {
+          await persist();
+          renderWorkspace();
+        }
+      });
+      row.innerHTML = `
+        <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+          <span class="drag-handle">⋮⋮</span>
+          ${glyph(sc, "sm")}
+          <strong style="font-size:12.5px;">${esc(sc.name)}</strong>
+          <span class="mini-tag">${sc.type === "url" ? "网站" : "软件"}</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" data-es type="button">编辑</button>
+          <button class="btn btn-danger btn-sm" data-ds type="button">删除</button>
+        </div>
+      `;
+      row.querySelector("[data-es]")!.addEventListener("click", () => openShortcutEdit(sc.id));
+      row.querySelector("[data-ds]")!.addEventListener("click", () => askDelete("确认删除", `确定删除「${sc.name}」吗？`, async () => {
+        removeShortcutFromWorkspace(ws, sc.id);
+        await persist();
+        renderWorkspace();
+        showToast(`已删除 ${sc.name}`);
+      }));
+      scList.appendChild(row);
+    });
     return;
   }
 
   if (activeView === "plugins") {
-    main.innerHTML = `<div class="page-header"><div class="page-title-wrap"><h1>额外功能添加区 (plugins/)</h1><p>放入根目录 plugins/ 下的扩展模块将自动展示于此</p></div></div><div class="bundle-grid" id="pGrid"></div>`;
+    container.innerHTML = `<div class="page-header"><div class="page-title-wrap"><h1>额外功能添加区 (plugins/)</h1><p>放入根目录 plugins/ 下的扩展模块将自动展示于此</p></div></div><div class="bundle-grid" id="pGrid"></div>`;
     const pGrid = document.getElementById("pGrid")!;
     if (ws.plugins.length === 0) {
       pGrid.innerHTML = `<div class="hint-text">当前 plugins/ 目录暂无已安装的扩展模块</div>`;
@@ -586,7 +757,7 @@ function renderWorkspace() {
   }
 
   // Settings View (5 Partitions)
-  main.innerHTML = `
+  container.innerHTML = `
     <div class="page-header"><div class="page-title-wrap"><h1>系统设置</h1><p>外观、默认浏览器、软件录入、后台低占用与便携目录</p></div></div>
     <div class="settings-layout">
       <nav class="settings-nav">
@@ -599,7 +770,7 @@ function renderWorkspace() {
       <div class="panel" id="sPane"></div>
     </div>
   `;
-  main.querySelectorAll<HTMLButtonElement>("[data-st]").forEach((btn) => {
+  container.querySelectorAll<HTMLButtonElement>("[data-st]").forEach((btn) => {
     btn.addEventListener("click", () => { activeSettingsTab = btn.dataset.st!; renderWorkspace(); });
   });
   const pane = document.getElementById("sPane")!;
@@ -629,6 +800,7 @@ function renderWorkspace() {
     pane.innerHTML = `
       <div class="dropzone" id="dz"><div>将 .lnk / .exe 快捷方式拖放到此处导入</div></div>
       <div class="form-field"><label>名称</label><input class="form-input" id="nName" /></div>
+      <div class="form-field"><label>自定义图标（选填，留空自动提取名称前两位）</label><input class="form-input" id="nCode" maxlength="4" placeholder="例如：VC / WEB / 符号" /></div>
       <div class="form-field"><label>类型</label><select class="form-select" id="nType"><option value="app">本地软件</option><option value="url">项目网站</option></select></div>
       <div class="form-field"><label>路径或网址</label><input class="form-input" id="nPath" /></div>
       <div class="form-field"><label>描述</label><input class="form-input" id="nDesc" /></div>
@@ -655,6 +827,7 @@ function renderWorkspace() {
       try {
         const item = addShortcutToWorkspace(ws, {
           name: (document.getElementById("nName") as HTMLInputElement).value,
+          code: (document.getElementById("nCode") as HTMLInputElement).value,
           type: (document.getElementById("nType") as HTMLSelectElement).value as "app" | "url",
           desc: (document.getElementById("nDesc") as HTMLInputElement).value,
           path: (document.getElementById("nPath") as HTMLInputElement).value
@@ -709,5 +882,57 @@ async function bootstrap() {
     }
   });
 }
+
+async function handleNativeDrop(paths: string[]) {
+  const validPaths = paths.filter((p) => /\.(lnk|exe|url)$/i.test(p));
+  if (validPaths.length === 0) {
+    showToast("请拖入 .lnk 快捷方式或 .exe 程序文件");
+    return;
+  }
+
+  for (const filePath of validPaths) {
+    try {
+      const info = await inspectDroppedShortcut(filePath);
+      // 若当前正打开「编辑快捷方式」弹窗，则直接读取并覆盖该项旧信息
+      if (editingShortcutId) {
+        const target = ws.shortcuts.find((s) => s.id === editingShortcutId);
+        if (target) {
+          target.name = info.name || target.name;
+          target.path = info.path || target.path;
+          target.desc = info.desc || target.desc;
+          if (info.iconDataUrl) target.iconImage = info.iconDataUrl;
+          target.code = (info.name || target.name).replace(/\s+/g, "").slice(0, 2).toUpperCase();
+          await persist();
+          openShortcutEdit(target.id);
+          renderWorkspace();
+          showToast(`已从快捷方式覆盖：${target.name}`);
+          return;
+        }
+      }
+
+      // 否则按路径或名称自动覆盖旧项，或新增到软件区
+      const result = upsertImportedShortcut(ws, {
+        name: info.name,
+        path: info.path,
+        desc: info.desc,
+        iconImage: info.iconDataUrl,
+        type: "app"
+      });
+      await persist();
+      renderWorkspace();
+      showToast(result.overwritten ? `已覆盖旧信息：${result.item.name}` : `已导入快捷方式：${result.item.name}`);
+    } catch (err) {
+      showToast(typeof err === "string" ? err : err instanceof Error ? err.message : "快捷方式解析失败");
+    }
+  }
+}
+
+void listenDragHover((hovering) => {
+  document.getElementById("dropBanner")?.classList.toggle("show", hovering);
+});
+void listenFilesDropped((paths) => {
+  document.getElementById("dropBanner")?.classList.remove("show");
+  void handleNativeDrop(paths);
+});
 
 void bootstrap();

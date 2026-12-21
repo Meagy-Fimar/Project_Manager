@@ -22,6 +22,8 @@ pub struct ShortcutItem {
     pub kind: String,
     pub code: String,
     pub color: String,
+    #[serde(default)]
+    pub icon_image: Option<String>,
     pub desc: String,
     pub path: String,
     #[serde(default)]
