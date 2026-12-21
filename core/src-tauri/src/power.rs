@@ -2,13 +2,13 @@
 pub fn enter_low_power_mode() {
     #[cfg(target_os = "windows")]
     unsafe {
-        use windows_sys::Win32::System::Memory::SetProcessWorkingSetSize;
+        use windows_sys::Win32::System::Memory::SetProcessWorkingSetSizeEx;
         use windows_sys::Win32::System::Threading::{
             GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS,
         };
         let handle = GetCurrentProcess();
         let _ = SetPriorityClass(handle, BELOW_NORMAL_PRIORITY_CLASS);
-        let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+        let _ = SetProcessWorkingSetSizeEx(handle, usize::MAX, usize::MAX, 0);
     }
 }
 
