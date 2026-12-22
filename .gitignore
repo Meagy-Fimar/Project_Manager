@@ -22,3 +22,4 @@ core/node_modules/
 core/dist/
 core/src-tauri/target/
 core/src-tauri/gen/
+release/

@@ -2,6 +2,7 @@ export type ThemeMode = "warm" | "dark";
 export type ShortcutType = "app" | "url";
 export type FolderGridMode = "phone-4" | "phone-9";
 export type SoftwareViewMode = "category" | "explorer-icons" | "explorer-list";
+export type CaptureCategory = "web" | "app" | "doc";
 
 export interface AppSettings {
   theme: ThemeMode;
@@ -22,6 +23,8 @@ export interface ShortcutItem {
   desc: string;
   path: string;
   pinned?: boolean;
+  browserPath?: string;
+  position?: string;
 }
 
 export interface ImportedShortcutInfo {
@@ -30,6 +33,32 @@ export interface ImportedShortcutInfo {
   desc: string;
   iconDataUrl?: string;
   cachedIconPath?: string;
+}
+
+export interface CapturedItem {
+  id: string;
+  category: CaptureCategory;
+  name: string;
+  path: string;
+  browser?: string | null;
+  browserPath?: string | null;
+  position?: string | null;
+  viewer?: string | null;
+  extra?: string | null;
+  iconDataUrl?: string | null;
+}
+
+export interface UncapturableItem {
+  id: string;
+  kind: string;
+  name: string;
+  detail: string;
+  reason: string;
+}
+
+export interface QuickCaptureSnapshot {
+  items: CapturedItem[];
+  uncapturable: UncapturableItem[];
 }
 
 export interface FolderModule {

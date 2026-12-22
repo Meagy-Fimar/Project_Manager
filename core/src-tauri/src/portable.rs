@@ -28,6 +28,10 @@ pub struct ShortcutItem {
     pub path: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub browser_path: Option<String>,
+    #[serde(default)]
+    pub position: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

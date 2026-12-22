@@ -38,6 +38,7 @@ pub fn inspect_shortcut(file_path: &str, root: &Path) -> Result<ImportedShortcut
     let cache_key = sanitize_cache_key(file_path);
     let icon_out = icons_dir.join(format!("{}.png", cache_key));
 
+    // 通过环境变量传参，避免 PowerShell -Command 参数拼接与中文/空格转义问题，并强制 UTF-8 输出
     let ps_script = r#"
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

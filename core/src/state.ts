@@ -1,4 +1,5 @@
 import type {
+  CapturedItem,
   FolderModule,
   LaunchBundle,
   ShortcutItem,
@@ -42,7 +43,16 @@ export function reorderStringIds(ids: string[], fromId: string, toId: string): b
 
 export function addShortcutToWorkspace(
   ws: WorkspacePayload,
-  input: { name: string; type: ShortcutType; desc: string; path: string; code?: string; color?: string }
+  input: {
+    name: string;
+    type: ShortcutType;
+    desc: string;
+    path: string;
+    code?: string;
+    color?: string;
+    browserPath?: string;
+    position?: string;
+  }
 ): ShortcutItem {
   const trimmedName = input.name.trim();
   const trimmedPath = input.path.trim();
@@ -57,7 +67,9 @@ export function addShortcutToWorkspace(
     color: input.color || PALETTE[ws.shortcuts.length % PALETTE.length],
     desc: input.desc.trim(),
     path: trimmedPath,
-    pinned: false
+    pinned: false,
+    ...(input.browserPath ? { browserPath: input.browserPath } : {}),
+    ...(input.position ? { position: input.position } : {})
   };
   ws.shortcuts.push(item);
   const firstFolder = ws.folders.find((f) => f.category === input.type);
@@ -69,7 +81,15 @@ export function addShortcutToWorkspace(
 
 export function upsertImportedShortcut(
   ws: WorkspacePayload,
-  info: { name: string; path: string; desc: string; iconImage?: string; type?: ShortcutType }
+  info: {
+    name: string;
+    path: string;
+    desc: string;
+    iconImage?: string;
+    type?: ShortcutType;
+    browserPath?: string;
+    position?: string;
+  }
 ): { item: ShortcutItem; overwritten: boolean } {
   const normName = info.name.trim().toLowerCase();
   const normPath = info.path.trim().toLowerCase();
@@ -81,6 +101,8 @@ export function upsertImportedShortcut(
     existing.path = info.path.trim() || existing.path;
     if (info.desc.trim()) existing.desc = info.desc.trim();
     if (info.iconImage) existing.iconImage = info.iconImage;
+    if (info.browserPath) existing.browserPath = info.browserPath;
+    if (info.position) existing.position = info.position;
     existing.code = makeGlyphCode(existing.name);
     return { item: existing, overwritten: true };
   }
@@ -88,10 +110,64 @@ export function upsertImportedShortcut(
     name: info.name,
     type: info.type || "app",
     desc: info.desc || "拖拽导入的快捷方式",
-    path: info.path
+    path: info.path,
+    browserPath: info.browserPath,
+    position: info.position
   });
   if (info.iconImage) created.iconImage = info.iconImage;
   return { item: created, overwritten: false };
+}
+
+export function commitQuickCaptureBundle(
+  ws: WorkspacePayload,
+  input: {
+    icon: string;
+    name: string;
+    desc: string;
+    selectedItems: CapturedItem[];
+  }
+): { bundle: LaunchBundle; addedCount: number; updatedCount: number } {
+  if (input.selectedItems.length === 0) {
+    throw new Error("请至少勾选一项可录入内容");
+  }
+  const bundleName = input.name.trim() || "快捷录入工作现场";
+  const itemIds: string[] = [];
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  for (const cap of input.selectedItems) {
+    const kind: ShortcutType = cap.category === "web" ? "url" : "app";
+    const descParts: string[] = [];
+    if (cap.category === "web" && cap.browser) descParts.push(`浏览器：${cap.browser}`);
+    if (cap.category === "doc" && cap.position) descParts.push(`位置：${cap.position}`);
+    if (cap.viewer) descParts.push(cap.viewer);
+    if (cap.extra) descParts.push(cap.extra);
+    const desc = descParts.join(" · ") || "一键快捷录入";
+
+    const res = upsertImportedShortcut(ws, {
+      name: cap.name,
+      path: cap.path,
+      desc,
+      iconImage: cap.iconDataUrl || undefined,
+      type: kind,
+      browserPath: cap.browserPath || undefined,
+      position: cap.position || undefined
+    });
+    if (res.overwritten) updatedCount++;
+    else addedCount++;
+    if (!itemIds.includes(res.item.id)) {
+      itemIds.push(res.item.id);
+    }
+  }
+
+  const bundle = upsertBundle(ws, {
+    icon: input.icon.trim() || "CAP",
+    name: bundleName,
+    desc: input.desc.trim() || `一键录入 ${itemIds.length} 项工作现场`,
+    itemIds
+  });
+
+  return { bundle, addedCount, updatedCount };
 }
 
 export function removeShortcutFromWorkspace(ws: WorkspacePayload, shortcutId: string): void {

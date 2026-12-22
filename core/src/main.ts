@@ -24,6 +24,7 @@ import {
   upsertImportedShortcut
 } from "./state";
 import type { ShortcutItem, WorkspacePayload } from "./types";
+import { renderQuickCaptureView } from "./quickCaptureView";
 
 const BUNDLE_ICONS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "DEV", "DOC", "WEB", "AI", "UI", "RUN", "LAB"];
 
@@ -86,6 +87,7 @@ function mountShell() {
           <div class="nav-group">
             <button class="nav-btn active" data-view="dashboard" title="主界面" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg></button>
             <button class="nav-btn" data-view="editor" title="更改界面（排序与删除）" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
+            <button class="nav-btn" data-view="capture" title="一键快捷录入" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 7V4h3"/><path d="M20 7V4h-3"/><path d="M4 17v3h3"/><path d="M20 17v3h-3"/><rect x="8" y="8" width="8" height="8" rx="1.5"/></svg></button>
             <button class="nav-btn" data-view="plugins" title="额外功能区" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 17h6M17 14v6"/></svg></button>
           </div>
           <div class="nav-group">
@@ -740,6 +742,24 @@ function renderWorkspace() {
     return;
   }
 
+  if (activeView === "capture") {
+    renderQuickCaptureView(container, {
+      getWorkspace: () => ws,
+      persist,
+      showToast,
+      openModal,
+      closeModal,
+      onCommitted: () => {
+        activeView = "dashboard";
+        document.querySelectorAll<HTMLButtonElement>(".nav-btn[data-view]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.view === "dashboard");
+        });
+        renderWorkspace();
+      }
+    });
+    return;
+  }
+
   if (activeView === "plugins") {
     container.innerHTML = `<div class="page-header"><div class="page-title-wrap"><h1>额外功能添加区 (plugins/)</h1><p>放入根目录 plugins/ 下的扩展模块将自动展示于此</p></div></div><div class="bundle-grid" id="pGrid"></div>`;
     const pGrid = document.getElementById("pGrid")!;
@@ -816,7 +836,7 @@ function renderWorkspace() {
       if (!file) return;
       addShortcutToWorkspace(ws, {
         name: file.name.replace(/\.(exe|lnk)$/i, ""),
-        type: "app",
+        type: (/\.url$/i.test(filePath) || /^https?:\/\//i.test(info.path)) ? "url" : "app",
         desc: "拖拽导入的快捷方式",
         path: file.name
       });
@@ -886,7 +906,7 @@ async function bootstrap() {
 async function handleNativeDrop(paths: string[]) {
   const validPaths = paths.filter((p) => /\.(lnk|exe|url)$/i.test(p));
   if (validPaths.length === 0) {
-    showToast("请拖入 .lnk 快捷方式或 .exe 程序文件");
+    showToast("请拖入 .lnk / .url 快捷方式或 .exe 程序文件");
     return;
   }
 
@@ -916,7 +936,7 @@ async function handleNativeDrop(paths: string[]) {
         path: info.path,
         desc: info.desc,
         iconImage: info.iconDataUrl,
-        type: "app"
+        type: (/\.url$/i.test(filePath) || /^https?:\/\//i.test(info.path)) ? "url" : "app"
       });
       await persist();
       renderWorkspace();

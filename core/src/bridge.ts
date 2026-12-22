@@ -1,4 +1,9 @@
-import type { ImportedShortcutInfo, ShortcutItem, WorkspacePayload } from "./types";
+import type {
+  ImportedShortcutInfo,
+  QuickCaptureSnapshot,
+  ShortcutItem,
+  WorkspacePayload
+} from "./types";
 
 const BROWSER_FALLBACK_KEY = "pm_tauri_browser_preview_v1";
 
@@ -57,7 +62,9 @@ export async function launchSingle(item: ShortcutItem, defaultBrowser: string): 
     return tauriInvoke<string>("launch_shortcut", {
       targetPath: item.path,
       kind: item.type,
-      defaultBrowser
+      defaultBrowser,
+      browserPath: item.browserPath || null,
+      position: item.position || null
     });
   }
   return `模拟启动：${item.name}`;
@@ -66,7 +73,13 @@ export async function launchSingle(item: ShortcutItem, defaultBrowser: string): 
 export async function launchGroup(items: ShortcutItem[], defaultBrowser: string): Promise<string[]> {
   if (isTauriRuntime()) {
     return tauriInvoke<string[]>("launch_bundle", {
-      targets: items.map((i) => ({ path: i.path, kind: i.type, name: i.name })),
+      targets: items.map((i) => ({
+        path: i.path,
+        kind: i.type,
+        name: i.name,
+        browserPath: i.browserPath || null,
+        position: i.position || null
+      })),
       defaultBrowser
     });
   }
@@ -77,8 +90,50 @@ export async function inspectDroppedShortcut(filePath: string): Promise<Imported
   if (isTauriRuntime()) {
     return tauriInvoke<ImportedShortcutInfo>("inspect_dropped_shortcut", { filePath });
   }
-  const cleanName = filePath.split(/[\\/]/).pop()?.replace(/\.(lnk|exe)$/i, "") || "导入软件";
+  const cleanName = filePath.split(/[\\/]/).pop()?.replace(/\.(lnk|exe|url)$/i, "") || "导入软件";
   return { name: cleanName, path: filePath, desc: "浏览器预览模拟解析" };
+}
+
+export async function scanOpenWorkspace(): Promise<QuickCaptureSnapshot> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<QuickCaptureSnapshot>("scan_open_workspace");
+  }
+  return {
+    items: [
+      {
+        id: "mock_w1",
+        category: "web",
+        name: "Project_Manager · GitHub",
+        path: "https://github.com/Meagy-Fimar/Project_Manager",
+        browser: "Microsoft Edge",
+        extra: "当前活动标签页"
+      },
+      {
+        id: "mock_a1",
+        category: "app",
+        name: "Visual Studio Code",
+        path: "C:\\Program Files\\Microsoft VS Code\\Code.exe",
+        extra: "Project_Manager - Visual Studio Code"
+      },
+      {
+        id: "mock_d1",
+        category: "doc",
+        name: "技术方案.pdf",
+        path: "E:\\Work\\Gemini\\Project_Manager\\docs\\技术方案.pdf",
+        position: "第 5 页 / 共 18 页",
+        viewer: "Microsoft Edge PDF"
+      }
+    ],
+    uncapturable: [
+      {
+        id: "mock_u1",
+        kind: "网站",
+        name: "Edge 无痕窗口",
+        detail: "隐私/无痕模式下禁止读取标签页地址",
+        reason: "无痕隐私限制"
+      }
+    ]
+  };
 }
 
 export async function setAutoStart(enabled: boolean): Promise<void> {

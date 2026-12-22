@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   addShortcutToWorkspace,
+  commitQuickCaptureBundle,
   getFolderOverflow,
   removeShortcutFromWorkspace,
   reorderFolders,
-  upsertBundle
+  upsertBundle,
+  upsertImportedShortcut
 } from "./state";
 import type { WorkspacePayload } from "./types";
 
@@ -77,5 +79,60 @@ describe("Project_Manager state logic", () => {
     expect(res.maxDirect).toBe(3);
     expect(res.direct.length).toBe(3);
     expect(res.overflow.length).toBe(1);
+  });
+
+  it("overwrites existing shortcut when dragging/importing matching path or name", () => {
+    const ws = makeWorkspace();
+    const res = upsertImportedShortcut(ws, {
+      name: "VS Code",
+      path: "D:\\NewPath\\Code.exe",
+      desc: "新版编辑器",
+      iconImage: "data:image/png;base64,AAA"
+    });
+    expect(res.overwritten).toBe(true);
+    expect(ws.shortcuts.length).toBe(2);
+    expect(res.item.path).toBe("D:\\NewPath\\Code.exe");
+    expect(res.item.iconImage).toBe("data:image/png;base64,AAA");
+  });
+
+  it("commits checked quick-capture items into a new launch bundle", () => {
+    const ws = makeWorkspace();
+    const res = commitQuickCaptureBundle(ws, {
+      icon: "DEV",
+      name: "研发工作现场",
+      desc: "一键恢复",
+      selectedItems: [
+        {
+          id: "c1",
+          category: "web",
+          name: "Tauri Docs",
+          path: "https://v2.tauri.app",
+          browser: "Google Chrome",
+          browserPath: "C:\\chrome.exe"
+        },
+        {
+          id: "c2",
+          category: "app",
+          name: "VS Code",
+          path: "C:\\Code.exe"
+        },
+        {
+          id: "c3",
+          category: "doc",
+          name: "spec.pdf",
+          path: "E:\\spec.pdf",
+          position: "第 14 页 / 共 42 页",
+          viewer: "Microsoft Edge PDF"
+        }
+      ]
+    });
+    expect(res.addedCount).toBe(2);
+    expect(res.updatedCount).toBe(1);
+    expect(res.bundle.icon).toBe("DEV");
+    expect(res.bundle.itemIds.length).toBe(3);
+    const pdfItem = ws.shortcuts.find((s) => s.name === "spec.pdf");
+    expect(pdfItem?.position).toBe("第 14 页 / 共 42 页");
+    const webItem = ws.shortcuts.find((s) => s.name === "Tauri Docs");
+    expect(webItem?.browserPath).toBe("C:\\chrome.exe");
   });
 });
