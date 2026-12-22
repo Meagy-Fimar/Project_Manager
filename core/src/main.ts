@@ -836,7 +836,7 @@ function renderWorkspace() {
       if (!file) return;
       addShortcutToWorkspace(ws, {
         name: file.name.replace(/\.(exe|lnk)$/i, ""),
-        type: (/\.url$/i.test(filePath) || /^https?:\/\//i.test(info.path)) ? "url" : "app",
+        type: /\.url$/i.test(file.name) ? "url" : "app",
         desc: "拖拽导入的快捷方式",
         path: file.name
       });
